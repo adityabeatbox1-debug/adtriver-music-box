@@ -16,31 +16,104 @@ function assetUrl(assets, key) {
   }
 }
 
-function loadTexture(url, { repeat = [1, 1], colorSpace = THREE.SRGBColorSpace } = {}) {
+function configureTexture(texture, { repeat = [1, 1], colorSpace = THREE.SRGBColorSpace, wrap = THREE.RepeatWrapping } = {}) {
+  texture.colorSpace = colorSpace;
+  texture.wrapS = wrap;
+  texture.wrapT = wrap;
+  texture.repeat.set(repeat[0], repeat[1]);
+  return texture;
+}
+
+function loadTexture(url, options) {
   return new Promise((resolve, reject) => {
     new THREE.TextureLoader().load(
       url,
-      (texture) => {
-        texture.colorSpace = colorSpace;
-        texture.wrapS = THREE.RepeatWrapping;
-        texture.wrapT = THREE.RepeatWrapping;
-        texture.repeat.set(repeat[0], repeat[1]);
-        resolve(texture);
-      },
+      (texture) => resolve(configureTexture(texture, options)),
       undefined,
       reject,
     );
   });
 }
 
+function woodFallbackTexture(options, { base, plank, grain }) {
+  const texture = makeCanvasTexture(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+    const plankHeight = h / plank;
+    for (let y = 0; y <= h; y += plankHeight) {
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.14)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = grain;
+    for (let i = 0; i < 40; i += 1) {
+      const y = (i / 40) * h + (plankHeight / 2) * ((i % 2) - 0.5);
+      ctx.globalAlpha = 0.12 + ((i * 7) % 10) / 40;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= w; x += w / 6) {
+        ctx.lineTo(x, y + Math.sin(x * 0.02 + i) * 6);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  });
+  return configureTexture(texture, options);
+}
+
+function sunsetFallbackTexture(options) {
+  const texture = makeCanvasTexture(512, 768, (ctx, w, h) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#5a3a63");
+    sky.addColorStop(0.35, "#c8623f");
+    sky.addColorStop(0.6, "#f2a35a");
+    sky.addColorStop(1, "#3a2a1c");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+    const sunY = h * 0.42;
+    const glow = ctx.createRadialGradient(w / 2, sunY, 10, w / 2, sunY, w * 0.6);
+    glow.addColorStop(0, "rgba(255, 232, 170, 0.9)");
+    glow.addColorStop(1, "rgba(255, 232, 170, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#ffe6a8";
+    ctx.beginPath();
+    ctx.arc(w / 2, sunY, w * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  return configureTexture(texture, { ...options, wrap: THREE.ClampToEdgeWrapping });
+}
+
+async function loadTextureWithFallback(url, options, makeFallback) {
+  try {
+    return await loadTexture(url, options);
+  } catch {
+    return makeFallback();
+  }
+}
+
 export async function loadSceneAssets(assets) {
   const [boxWood, deskWood, backdrop] = await Promise.all([
-    loadTexture(assetUrl(assets, "BOX_WOOD_TEXTURE"), { repeat: [1.6, 1.2] }),
-    loadTexture(assetUrl(assets, "DESK_WOOD_TEXTURE"), { repeat: [4.5, 3.2] }),
-    loadTexture(assetUrl(assets, "SUNSET_WINDOW_BACKDROP"), { repeat: [1, 1] }),
+    loadTextureWithFallback(
+      assetUrl(assets, "BOX_WOOD_TEXTURE"),
+      { repeat: [1.6, 1.2] },
+      () => woodFallbackTexture({ repeat: [1.6, 1.2] }, { base: "#caa06a", plank: 6, grain: "#7a4f28" }),
+    ),
+    loadTextureWithFallback(
+      assetUrl(assets, "DESK_WOOD_TEXTURE"),
+      { repeat: [4.5, 3.2] },
+      () => woodFallbackTexture({ repeat: [4.5, 3.2] }, { base: "#8a5a34", plank: 8, grain: "#4a2f1a" }),
+    ),
+    loadTextureWithFallback(
+      assetUrl(assets, "SUNSET_WINDOW_BACKDROP"),
+      { repeat: [1, 1] },
+      () => sunsetFallbackTexture({ repeat: [1, 1] }),
+    ),
   ]);
-  backdrop.wrapS = THREE.ClampToEdgeWrapping;
-  backdrop.wrapT = THREE.ClampToEdgeWrapping;
   return { boxWood, deskWood, backdrop };
 }
 

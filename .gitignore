@@ -10,3 +10,6 @@ dist/
 !.playabl/tmp/
 .playabl/tmp/*
 !.playabl/tmp/.gitignore
+
+# Local Netlify folder
+.netlify
